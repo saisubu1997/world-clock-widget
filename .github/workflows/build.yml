@@ -1,11 +1,57 @@
-Hi Patrick,
+name: Build World Clock for Mac
 
-Thanks for sharing the remittance advice. The payment hasn't reflected on our end yet. We will confirm once received.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
 
-Regarding the widget UI changes, could you please share the requirements through a short video walkthrough or screenshots highlighting the changes? This will help our team understand your expectations better.
+permissions:
+  contents: write
 
-Since we are actively developing and testing the widget, we recommend avoiding direct modifications for now to prevent any conflicts. Once all integrations are completed, we will provide a proper handover along with technical documentation so your team can independently maintain and enhance the widget going forward.
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
 
-We have also reviewed the automatic quote template selection requirements and the mapping matrix you shared. Our team estimates approximately 20 hours to implement the SKU-based template selection logic, including the necessary CRM and widget configurations across all applicable entities and testing.
+      - name: Show Xcode version
+        run: xcodebuild -version
 
-Please let us know if you would prefer to schedule this work for January or prioritise it now using the available hours. If we proceed now, we will keep you informed in advance should additional hours be required to complete the remaining deliverables.
+      - name: Generate app icons
+        run: swift scripts/generate_icons.swift
+
+      - name: Build (ad-hoc signed, no Apple Developer account needed)
+        run: |
+          xcodebuild \
+            -project WorldClock.xcodeproj \
+            -scheme WorldClock \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package the ready app
+        run: |
+          APP="build/Build/Products/Release/WorldClock.app"
+          test -d "$APP"
+          codesign --verify --deep --strict "$APP" || true
+          ditto -c -k --keepParent "$APP" WorldClock-macOS.zip
+          ls -lh WorldClock-macOS.zip
+
+      - name: Upload ready app
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorldClock-macOS
+          path: WorldClock-macOS.zip
+
+      - name: Publish release with the ready app
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: worldclock-${{ github.run_number }}
+          name: World Clock for Mac
+          files: WorldClock-macOS.zip
